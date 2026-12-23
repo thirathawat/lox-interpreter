@@ -21,6 +21,10 @@ func format(value any) string {
 		return formatNumber(v)
 	case string:
 		return v
+	case clock:
+		return "<native fn>"
+	case *function:
+		return fmt.Sprintf("<fn %s>", v.declaration.Name.Lexeme)
 	default:
 		panic(fmt.Sprintf("unexpected value %T", v))
 	}

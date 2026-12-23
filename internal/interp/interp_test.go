@@ -42,6 +42,18 @@ func TestRun(t *testing.T) {
 			"1\n1\n",
 		},
 		{"assignment in the initializer of the same variable", "{ var a = (a = 1) + 1; print a; }", "2\n"},
+		{
+			"return from nested statements",
+			"fun f() { while (true) { for (;;) { if (true) { return 1; } } } } print f();",
+			"1\n",
+		},
+		{"clock as a value", "print clock; print clock == clock;", "<native fn>\ntrue\n"},
+		{"seconds from clock", "print clock() > 1700000000; print clock() < 10000000000;", "true\ntrue\n"},
+		{
+			"recursion after an earlier call has returned",
+			"fun f(n) { if (n > 0) f(n - 1); } for (var i = 0; i < 100; i = i + 1) f(1000); print 1;",
+			"1\n",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -58,6 +70,10 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunError(t *testing.T) {
+	// nested puts count copies of before and after around middle.
+	nested := func(before, middle, after string, count int) string {
+		return strings.Repeat(before, count) + middle + strings.Repeat(after, count)
+	}
 	tests := []struct {
 		name       string
 		source     string
@@ -68,6 +84,27 @@ func TestRunError(t *testing.T) {
 		{"left operand first", "a + b;", "", RuntimeError{1, "Undefined variable 'a'."}},
 		{"mistake in a condition", "while (a) {}", "", RuntimeError{1, "Undefined variable 'a'."}},
 		{"mistake in an increment", "for (;;\na) {}", "", RuntimeError{2, "Undefined variable 'a'."}},
+		{"mistake in an argument", "clock(\na);", "", RuntimeError{2, "Undefined variable 'a'."}},
+		{"arguments for clock", "clock(1);", "", RuntimeError{1, "Expected 0 arguments but got 1."}},
+		{"endless recursion", "fun f() {\nf(); }\nf();", "", RuntimeError{2, "Stack overflow."}},
+		{
+			"endless recursion inside a long expression",
+			"fun f() { return " + nested("!", "f()", "", 9_000) + "; }\nf();", "", RuntimeError{1, "Stack overflow."},
+		},
+		{
+			"endless recursion before a nested function",
+			"fun f() { return " + nested("!", "f()", "", 9_000) + "; fun g() {} }\nf();", "",
+			RuntimeError{1, "Stack overflow."},
+		},
+		{
+			"endless recursion inside nested calls",
+			"fun g(a) { return a; }\nfun f() { return " + nested("g(", "f()", ")", 3_000) + "; }\nf();", "",
+			RuntimeError{2, "Stack overflow."},
+		},
+		{
+			"endless recursion inside nested statements",
+			"fun f() { " + nested("if (true) { ", "f();", " }", 450) + " }\nf();", "", RuntimeError{1, "Stack overflow."},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -88,13 +125,27 @@ func TestRunError(t *testing.T) {
 func TestRunSharesGlobals(t *testing.T) {
 	var output strings.Builder
 	in := New(&output)
-	if err := in.Run(parseProgram(t, "var a = 1; b;")); err == nil {
+	if err := in.Run(parseProgram(t, "var a = 1; fun f() { return a; } f(1);")); err == nil {
 		t.Fatal("Run() error = nil, want an error in the first program")
 	}
-	if err := in.Run(parseProgram(t, "a = a + 1; print a;")); err != nil {
+	if err := in.Run(parseProgram(t, "a = a + 1; print f();")); err != nil {
 		t.Errorf("Run() error = %v, want none after an error in an earlier program", err)
 	}
 	if got, want := output.String(), "2\n"; got != want {
+		t.Errorf("Run() output = %q, want %q", got, want)
+	}
+}
+
+func TestRunAfterStackOverflow(t *testing.T) {
+	var output strings.Builder
+	in := New(&output)
+	if err := in.Run(parseProgram(t, "fun f(n) { if (n > 0) f(n - 1); } f(1 / 0);")); err == nil {
+		t.Fatal("Run() error = nil, want a stack overflow in the first program")
+	}
+	if err := in.Run(parseProgram(t, "f(1000); print 1;")); err != nil {
+		t.Errorf("Run() error = %v, want none after a stack overflow in an earlier program", err)
+	}
+	if got, want := output.String(), "1\n"; got != want {
 		t.Errorf("Run() output = %q, want %q", got, want)
 	}
 }

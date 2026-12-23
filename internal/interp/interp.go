@@ -8,52 +8,72 @@ import (
 	"github.com/thirathawat/lox-interpreter/internal/syntax"
 )
 
+// maxStackHeight limits the sum of the heights of the functions that are running. A level of a syntax tree takes
+// up to about 1 KB of the Go stack, which can't be larger than 1 GB.
+const maxStackHeight = 200_000
+
 // Interpreter runs programs that share their global variables.
 type Interpreter struct {
 	output  io.Writer
 	globals map[string]any
+	// stackHeight is the sum of the heights of the functions that are running.
+	stackHeight int
 }
 
 // New returns an interpreter whose programs print to output.
 func New(output io.Writer) *Interpreter {
-	return &Interpreter{output: output, globals: map[string]any{}}
+	return &Interpreter{output: output, globals: map[string]any{"clock": clock{}}}
 }
 
 // Run executes a program that the resolver package has resolved. If the program itself makes a mistake, the error
 // is a *RuntimeError.
 func (in *Interpreter) Run(program []syntax.Stmt) error {
-	return in.executeAll(program, nil)
+	_, err := in.executeAll(program, nil)
+	return err
 }
 
-func (in *Interpreter) executeAll(statements []syntax.Stmt, env *scope) error {
+// completion says how a statement ended. The zero value means that the next statement follows.
+type completion struct {
+	hasReturned bool
+	// value is what a return statement returned.
+	value any
+}
+
+func (in *Interpreter) executeAll(statements []syntax.Stmt, env *scope) (completion, error) {
 	for _, statement := range statements {
-		if err := in.execute(statement, env); err != nil {
-			return err
+		if done, err := in.execute(statement, env); done.hasReturned || err != nil {
+			return done, err
 		}
 	}
-	return nil
+	return completion{}, nil
 }
 
-func (in *Interpreter) execute(statement syntax.Stmt, env *scope) error {
+func (in *Interpreter) execute(statement syntax.Stmt, env *scope) (completion, error) {
 	switch s := statement.(type) {
 	case *syntax.ExprStmt:
 		_, err := in.evaluate(s.Expression, env)
-		return err
+		return completion{}, err
 	case *syntax.PrintStmt:
-		return in.print(s, env)
+		return completion{}, in.print(s, env)
 	case *syntax.VarStmt:
 		value, err := in.evaluateOptional(s.Initializer, env)
 		if err != nil {
-			return err
+			return completion{}, err
 		}
 		in.define(s.Name, s.Binding, env, value)
-		return nil
+		return completion{}, nil
 	case *syntax.BlockStmt:
 		return in.executeAll(s.Statements, newScope(env, s.Slots))
 	case *syntax.IfStmt:
 		return in.executeIf(s, env)
 	case *syntax.WhileStmt:
 		return in.executeWhile(s, env)
+	case *syntax.FunctionStmt:
+		in.define(s.Name, s.Binding, env, &function{declaration: s, closure: env})
+		return completion{}, nil
+	case *syntax.ReturnStmt:
+		value, err := in.evaluateOptional(s.Value, env)
+		return completion{hasReturned: true, value: value}, err
 	default:
 		panic(fmt.Sprintf("unexpected statement %T", s))
 	}
@@ -70,10 +90,10 @@ func (in *Interpreter) print(s *syntax.PrintStmt, env *scope) error {
 	return nil
 }
 
-func (in *Interpreter) executeIf(s *syntax.IfStmt, env *scope) error {
+func (in *Interpreter) executeIf(s *syntax.IfStmt, env *scope) (completion, error) {
 	condition, err := in.evaluate(s.Condition, env)
 	if err != nil {
-		return err
+		return completion{}, err
 	}
 	if isTruthy(condition) {
 		return in.execute(s.Then, env)
@@ -81,20 +101,20 @@ func (in *Interpreter) executeIf(s *syntax.IfStmt, env *scope) error {
 	if s.Else != nil {
 		return in.execute(s.Else, env)
 	}
-	return nil
+	return completion{}, nil
 }
 
-func (in *Interpreter) executeWhile(s *syntax.WhileStmt, env *scope) error {
+func (in *Interpreter) executeWhile(s *syntax.WhileStmt, env *scope) (completion, error) {
 	for {
 		condition, err := in.evaluate(s.Condition, env)
 		if err != nil || !isTruthy(condition) {
-			return err
+			return completion{}, err
 		}
-		if err := in.execute(s.Body, env); err != nil {
-			return err
+		if done, err := in.execute(s.Body, env); done.hasReturned || err != nil {
+			return done, err
 		}
 		if _, err := in.evaluateOptional(s.Increment, env); err != nil {
-			return err
+			return completion{}, err
 		}
 	}
 }

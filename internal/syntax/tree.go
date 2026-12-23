@@ -152,9 +152,17 @@ type WhileStmt struct {
 
 // FunctionStmt declares a function, or a method inside a ClassStmt.
 type FunctionStmt struct {
-	Name       Token
+	Name    Token
+	Binding Binding
+	// Parameters are the variables in the first slots of the function's scope.
 	Parameters []Token
 	Body       []Stmt
+	// Slots is the number of parameters and of variables that the body declares outside of blocks. The resolver
+	// package sets it.
+	Slots int
+	// Height is the number of levels in the syntax tree of the body, which is how much stack a call needs. The
+	// resolver package sets it.
+	Height int
 }
 
 // ReturnStmt returns from a function.

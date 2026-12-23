@@ -35,6 +35,8 @@ func (in *Interpreter) evaluate(expression syntax.Expr, env *scope) (any, error)
 		return in.readVariable(e, env)
 	case *syntax.AssignExpr:
 		return in.evaluateAssign(e, env)
+	case *syntax.CallExpr:
+		return in.evaluateCall(e, env)
 	default:
 		panic(fmt.Sprintf("unexpected expression %T", e))
 	}
@@ -139,4 +141,33 @@ func (in *Interpreter) evaluateAssign(e *syntax.AssignExpr, env *scope) (any, er
 
 func undefinedVariable(name syntax.Token) error {
 	return errorAt(name, fmt.Sprintf("Undefined variable '%s'.", name.Lexeme))
+}
+
+func (in *Interpreter) evaluateCall(e *syntax.CallExpr, env *scope) (any, error) {
+	callee, err := in.evaluate(e.Callee, env)
+	if err != nil {
+		return nil, err
+	}
+	arguments := make([]any, len(e.Arguments))
+	for i, argument := range e.Arguments {
+		if arguments[i], err = in.evaluate(argument, env); err != nil {
+			return nil, err
+		}
+	}
+
+	target, ok := callee.(callable)
+	if !ok {
+		return nil, errorAt(e.End, "Can only call functions and classes.")
+	}
+	if len(arguments) != target.arity() {
+		return nil, errorAt(e.End, fmt.Sprintf("Expected %d arguments but got %d.", target.arity(), len(arguments)))
+	}
+	height := target.height()
+	if in.stackHeight+height > maxStackHeight {
+		return nil, errorAt(e.End, "Stack overflow.")
+	}
+	in.stackHeight += height
+	value, err := target.call(in, arguments)
+	in.stackHeight -= height
+	return value, err
 }

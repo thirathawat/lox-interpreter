@@ -1,4 +1,4 @@
-// Package resolver finds the declaration of each variable in a Lox program before it runs.
+// Package resolver checks a Lox program and prepares its syntax tree before it runs.
 package resolver
 
 import (
@@ -8,8 +8,8 @@ import (
 	"github.com/thirathawat/lox-interpreter/internal/syntax"
 )
 
-// Resolve sets the fields in the syntax tree of program that depend on its scopes, such as each Binding. The error
-// joins a *syntax.Error for each mistake, in the order of the source.
+// Resolve sets the fields in the syntax tree of program that the interp package needs, such as each Binding and
+// Height. The error joins a *syntax.Error for each mistake, in the order of the source.
 func Resolve(program []syntax.Stmt) error {
 	var r resolver
 	r.statements(program)
@@ -19,8 +19,12 @@ func Resolve(program []syntax.Stmt) error {
 type resolver struct {
 	// scopes are the local scopes around the current code, innermost last. Global code has none, because a
 	// global variable can be used before its declaration.
-	scopes []scope
-	errs   []error
+	scopes   []scope
+	function functionKind
+	// height is the number of levels between the current code and the function around it, and maxHeight is the
+	// largest one in that function so far.
+	height, maxHeight int
+	errs              []error
 }
 
 // scope holds the variables that are declared so far, by name.
@@ -32,6 +36,14 @@ type variable struct {
 	isDefined bool
 }
 
+// functionKind is the kind of the innermost function around the current code.
+type functionKind int
+
+const (
+	noFunction functionKind = iota
+	plainFunction
+)
+
 func (r *resolver) statements(statements []syntax.Stmt) {
 	for _, statement := range statements {
 		r.statement(statement)
@@ -39,6 +51,9 @@ func (r *resolver) statements(statements []syntax.Stmt) {
 }
 
 func (r *resolver) statement(statement syntax.Stmt) {
+	r.enterLevel()
+	defer r.leaveLevel()
+
 	switch s := statement.(type) {
 	case *syntax.ExprStmt:
 		r.expression(s.Expression)
@@ -66,12 +81,46 @@ func (r *resolver) statement(statement syntax.Stmt) {
 			r.expression(s.Increment)
 		}
 		r.statement(s.Body)
+	case *syntax.FunctionStmt:
+		s.Binding = r.declare(s.Name)
+		r.define(s.Name)
+		r.functionBody(s, plainFunction)
+	case *syntax.ReturnStmt:
+		r.returnStatement(s)
 	default:
 		r.errs = append(r.errs, fmt.Errorf("unsupported statement %T", s))
 	}
 }
 
+func (r *resolver) functionBody(f *syntax.FunctionStmt, kind functionKind) {
+	function, height, maxHeight := r.function, r.height, r.maxHeight
+	r.function, r.height, r.maxHeight = kind, 0, 0
+
+	r.beginScope()
+	for _, parameter := range f.Parameters {
+		r.declare(parameter)
+		r.define(parameter)
+	}
+	r.statements(f.Body)
+	f.Slots = r.endScope()
+	f.Height = r.maxHeight
+
+	r.function, r.height, r.maxHeight = function, height, maxHeight
+}
+
+func (r *resolver) returnStatement(s *syntax.ReturnStmt) {
+	if r.function == noFunction {
+		r.addError(s.Keyword, "Can't return from top-level code.")
+	}
+	if s.Value != nil {
+		r.expression(s.Value)
+	}
+}
+
 func (r *resolver) expression(expression syntax.Expr) {
+	r.enterLevel()
+	defer r.leaveLevel()
+
 	switch e := expression.(type) {
 	case *syntax.LiteralExpr:
 	case *syntax.GroupingExpr:
@@ -92,9 +141,24 @@ func (r *resolver) expression(expression syntax.Expr) {
 	case *syntax.AssignExpr:
 		r.expression(e.Value)
 		e.Binding = r.binding(e.Name)
+	case *syntax.CallExpr:
+		r.expression(e.Callee)
+		for _, argument := range e.Arguments {
+			r.expression(argument)
+		}
 	default:
 		r.errs = append(r.errs, fmt.Errorf("unsupported expression %T", e))
 	}
+}
+
+// enterLevel counts a level of the syntax tree, until leaveLevel.
+func (r *resolver) enterLevel() {
+	r.height++
+	r.maxHeight = max(r.maxHeight, r.height)
+}
+
+func (r *resolver) leaveLevel() {
+	r.height--
 }
 
 func (r *resolver) beginScope() {
