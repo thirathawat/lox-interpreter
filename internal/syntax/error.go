@@ -10,6 +10,15 @@ type Error struct {
 	Message  string
 }
 
+// ErrorAt returns an error that points to token.
+func ErrorAt(token Token, message string) *Error {
+	location := "at end"
+	if token.Kind != EOF {
+		location = fmt.Sprintf("at '%s'", token.Lexeme)
+	}
+	return &Error{Line: token.Line, Location: location, Message: message}
+}
+
 // Error returns the mistake in the form that the original Lox interpreters use.
 func (e *Error) Error() string {
 	if e.Location == "" {

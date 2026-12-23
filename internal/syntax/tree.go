@@ -1,0 +1,168 @@
+package syntax
+
+// Expr is an expression, which has a value.
+type Expr interface {
+	isExpr()
+}
+
+// LiteralExpr is a value that is written out in the source.
+type LiteralExpr struct {
+	// Value is a bool, a float64, a string, or nil.
+	Value any
+}
+
+// GroupingExpr is an expression in parentheses.
+type GroupingExpr struct {
+	Inner Expr
+}
+
+// UnaryExpr is an operator and the operand after it.
+type UnaryExpr struct {
+	Operator Token
+	Operand  Expr
+}
+
+// BinaryExpr is an operator between two operands, which are both evaluated.
+type BinaryExpr struct {
+	Left     Expr
+	Operator Token
+	Right    Expr
+}
+
+// LogicalExpr is an and or an or, which evaluates its right operand only if it needs to.
+type LogicalExpr struct {
+	Left     Expr
+	Operator Token
+	Right    Expr
+}
+
+// VariableExpr is the value of a variable.
+type VariableExpr struct {
+	Name Token
+}
+
+// AssignExpr sets a variable that already exists.
+type AssignExpr struct {
+	Name  Token
+	Value Expr
+}
+
+// CallExpr calls a function or a class.
+type CallExpr struct {
+	Callee    Expr
+	Arguments []Expr
+	// End is the closing parenthesis.
+	End Token
+}
+
+// GetExpr is the value of a property.
+type GetExpr struct {
+	Object Expr
+	Name   Token
+}
+
+// SetExpr sets a field.
+type SetExpr struct {
+	Object Expr
+	Name   Token
+	Value  Expr
+}
+
+// ThisExpr is the instance that a method was called on.
+type ThisExpr struct {
+	Keyword Token
+}
+
+// SuperExpr is a method of the superclass.
+type SuperExpr struct {
+	Keyword Token
+	Method  Token
+}
+
+func (*LiteralExpr) isExpr()  {}
+func (*GroupingExpr) isExpr() {}
+func (*UnaryExpr) isExpr()    {}
+func (*BinaryExpr) isExpr()   {}
+func (*LogicalExpr) isExpr()  {}
+func (*VariableExpr) isExpr() {}
+func (*AssignExpr) isExpr()   {}
+func (*CallExpr) isExpr()     {}
+func (*GetExpr) isExpr()      {}
+func (*SetExpr) isExpr()      {}
+func (*ThisExpr) isExpr()     {}
+func (*SuperExpr) isExpr()    {}
+
+// Stmt is a statement, which a program executes for its effect.
+type Stmt interface {
+	isStmt()
+}
+
+// ExprStmt evaluates an expression and ignores its value.
+type ExprStmt struct {
+	Expression Expr
+}
+
+// PrintStmt prints the value of an expression on a line.
+type PrintStmt struct {
+	Value Expr
+}
+
+// VarStmt declares a variable.
+type VarStmt struct {
+	Name Token
+	// Initializer is nil if there is none.
+	Initializer Expr
+}
+
+// BlockStmt is a list of statements in braces.
+type BlockStmt struct {
+	Statements []Stmt
+}
+
+// IfStmt executes one of two statements.
+type IfStmt struct {
+	Condition Expr
+	Then      Stmt
+	// Else is nil if there is none.
+	Else Stmt
+}
+
+// WhileStmt is a while loop, or the loop part of a for loop.
+type WhileStmt struct {
+	Condition Expr
+	Body      Stmt
+	// Increment is evaluated after each iteration. It is nil if there is none.
+	Increment Expr
+}
+
+// FunctionStmt declares a function, or a method inside a ClassStmt.
+type FunctionStmt struct {
+	Name       Token
+	Parameters []Token
+	Body       []Stmt
+}
+
+// ReturnStmt returns from a function.
+type ReturnStmt struct {
+	Keyword Token
+	// Value is nil if there is none.
+	Value Expr
+}
+
+// ClassStmt declares a class.
+type ClassStmt struct {
+	Name Token
+	// Superclass is nil if there is none.
+	Superclass *VariableExpr
+	Methods    []*FunctionStmt
+}
+
+func (*ExprStmt) isStmt()     {}
+func (*PrintStmt) isStmt()    {}
+func (*VarStmt) isStmt()      {}
+func (*BlockStmt) isStmt()    {}
+func (*IfStmt) isStmt()       {}
+func (*WhileStmt) isStmt()    {}
+func (*FunctionStmt) isStmt() {}
+func (*ReturnStmt) isStmt()   {}
+func (*ClassStmt) isStmt()    {}
