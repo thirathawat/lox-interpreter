@@ -37,6 +37,14 @@ func (in *Interpreter) evaluate(expression syntax.Expr, env *scope) (any, error)
 		return in.evaluateAssign(e, env)
 	case *syntax.CallExpr:
 		return in.evaluateCall(e, env)
+	case *syntax.GetExpr:
+		return in.evaluateGet(e, env)
+	case *syntax.SetExpr:
+		return in.evaluateSet(e, env)
+	case *syntax.ThisExpr:
+		return *env.at(e.Binding), nil
+	case *syntax.SuperExpr:
+		return in.evaluateSuper(e, env)
 	default:
 		panic(fmt.Sprintf("unexpected expression %T", e))
 	}
@@ -170,4 +178,44 @@ func (in *Interpreter) evaluateCall(e *syntax.CallExpr, env *scope) (any, error)
 	value, err := target.call(in, arguments)
 	in.stackHeight -= height
 	return value, err
+}
+
+func (in *Interpreter) evaluateGet(e *syntax.GetExpr, env *scope) (any, error) {
+	object, err := in.evaluate(e.Object, env)
+	if err != nil {
+		return nil, err
+	}
+	target, ok := object.(*instance)
+	if !ok {
+		return nil, errorAt(e.Name, "Only instances have properties.")
+	}
+	if value, ok := target.fields[e.Name.Lexeme]; ok {
+		return value, nil
+	}
+	return target.class.bindMethod(e.Name, target)
+}
+
+func (in *Interpreter) evaluateSet(e *syntax.SetExpr, env *scope) (any, error) {
+	object, err := in.evaluate(e.Object, env)
+	if err != nil {
+		return nil, err
+	}
+	target, ok := object.(*instance)
+	if !ok {
+		return nil, errorAt(e.Name, "Only instances have fields.")
+	}
+	value, err := in.evaluate(e.Value, env)
+	if err != nil {
+		return nil, err
+	}
+	target.fields[e.Name.Lexeme] = value
+	return value, nil
+}
+
+func (in *Interpreter) evaluateSuper(e *syntax.SuperExpr, env *scope) (any, error) {
+	superclass := (*env.at(e.Binding)).(*class)
+	// The scope that holds this is directly inside the one that holds super.
+	this := e.Binding
+	this.Depth--
+	return superclass.bindMethod(e.Method, (*env.at(this)).(*instance))
 }

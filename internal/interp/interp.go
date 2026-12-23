@@ -74,6 +74,8 @@ func (in *Interpreter) execute(statement syntax.Stmt, env *scope) (completion, e
 	case *syntax.ReturnStmt:
 		value, err := in.evaluateOptional(s.Value, env)
 		return completion{hasReturned: true, value: value}, err
+	case *syntax.ClassStmt:
+		return completion{}, in.declareClass(s, env)
 	default:
 		panic(fmt.Sprintf("unexpected statement %T", s))
 	}
@@ -117,6 +119,33 @@ func (in *Interpreter) executeWhile(s *syntax.WhileStmt, env *scope) (completion
 			return completion{}, err
 		}
 	}
+}
+
+func (in *Interpreter) declareClass(s *syntax.ClassStmt, env *scope) error {
+	c := &class{name: s.Name.Lexeme, methods: make(map[string]*function, len(s.Methods))}
+	methodScope := env
+	if s.Superclass != nil {
+		value, err := in.evaluate(s.Superclass, env)
+		if err != nil {
+			return err
+		}
+		superclass, ok := value.(*class)
+		if !ok {
+			return errorAt(s.Superclass.Name, "Superclass must be a class.")
+		}
+		c.superclass = superclass
+		methodScope = newScope(env, 1)
+		methodScope.slots[0] = superclass
+	}
+	for _, method := range s.Methods {
+		c.methods[method.Name.Lexeme] = &function{
+			declaration:   method,
+			closure:       methodScope,
+			isInitializer: method.Name.Lexeme == syntax.InitializerName,
+		}
+	}
+	in.define(s.Name, s.Binding, env, c)
+	return nil
 }
 
 // define gives a new variable its first value.

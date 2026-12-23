@@ -83,11 +83,14 @@ type SetExpr struct {
 // ThisExpr is the instance that a method was called on.
 type ThisExpr struct {
 	Keyword Token
+	Binding Binding
 }
 
 // SuperExpr is a method of the superclass.
 type SuperExpr struct {
 	Keyword Token
+	// Binding is that of the superclass.
+	Binding Binding
 	Method  Token
 }
 
@@ -172,9 +175,13 @@ type ReturnStmt struct {
 	Value Expr
 }
 
+// InitializerName is the name of the method that a class calls for each new instance.
+const InitializerName = "init"
+
 // ClassStmt declares a class.
 type ClassStmt struct {
-	Name Token
+	Name    Token
+	Binding Binding
 	// Superclass is nil if there is none.
 	Superclass *VariableExpr
 	Methods    []*FunctionStmt

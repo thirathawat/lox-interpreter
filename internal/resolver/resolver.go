@@ -21,6 +21,7 @@ type resolver struct {
 	// global variable can be used before its declaration.
 	scopes   []scope
 	function functionKind
+	class    classKind
 	// height is the number of levels between the current code and the function around it, and maxHeight is the
 	// largest one in that function so far.
 	height, maxHeight int
@@ -42,6 +43,17 @@ type functionKind int
 const (
 	noFunction functionKind = iota
 	plainFunction
+	method
+	initializer
+)
+
+// classKind is the kind of the innermost class around the current code.
+type classKind int
+
+const (
+	noClass classKind = iota
+	baseClass
+	subclass
 )
 
 func (r *resolver) statements(statements []syntax.Stmt) {
@@ -87,8 +99,10 @@ func (r *resolver) statement(statement syntax.Stmt) {
 		r.functionBody(s, plainFunction)
 	case *syntax.ReturnStmt:
 		r.returnStatement(s)
+	case *syntax.ClassStmt:
+		r.classStatement(s)
 	default:
-		r.errs = append(r.errs, fmt.Errorf("unsupported statement %T", s))
+		panic(fmt.Sprintf("unexpected statement %T", s))
 	}
 }
 
@@ -112,9 +126,43 @@ func (r *resolver) returnStatement(s *syntax.ReturnStmt) {
 	if r.function == noFunction {
 		r.addError(s.Keyword, "Can't return from top-level code.")
 	}
-	if s.Value != nil {
-		r.expression(s.Value)
+	if s.Value == nil {
+		return
 	}
+	if r.function == initializer {
+		r.addError(s.Keyword, "Can't return a value from an initializer.")
+	}
+	r.expression(s.Value)
+}
+
+func (r *resolver) classStatement(s *syntax.ClassStmt) {
+	class := r.class
+	r.class = baseClass
+
+	s.Binding = r.declare(s.Name)
+	r.define(s.Name)
+	if s.Superclass != nil {
+		r.class = subclass
+		if s.Superclass.Name.Lexeme == s.Name.Lexeme {
+			r.addError(s.Superclass.Name, "A class can't inherit from itself.")
+		}
+		r.expression(s.Superclass)
+		r.beginScope("super")
+	}
+	r.beginScope("this")
+	for _, m := range s.Methods {
+		kind := method
+		if m.Name.Lexeme == syntax.InitializerName {
+			kind = initializer
+		}
+		r.functionBody(m, kind)
+	}
+	r.endScope()
+	if s.Superclass != nil {
+		r.endScope()
+	}
+
+	r.class = class
 }
 
 func (r *resolver) expression(expression syntax.Expr) {
@@ -146,8 +194,26 @@ func (r *resolver) expression(expression syntax.Expr) {
 		for _, argument := range e.Arguments {
 			r.expression(argument)
 		}
+	case *syntax.GetExpr:
+		r.expression(e.Object)
+	case *syntax.SetExpr:
+		r.expression(e.Object)
+		r.expression(e.Value)
+	case *syntax.ThisExpr:
+		if r.class == noClass {
+			r.addError(e.Keyword, "Can't use 'this' outside of a class.")
+		}
+		e.Binding = r.binding(e.Keyword)
+	case *syntax.SuperExpr:
+		switch r.class {
+		case noClass:
+			r.addError(e.Keyword, "Can't use 'super' outside of a class.")
+		case baseClass:
+			r.addError(e.Keyword, "Can't use 'super' in a class with no superclass.")
+		}
+		e.Binding = r.binding(e.Keyword)
 	default:
-		r.errs = append(r.errs, fmt.Errorf("unsupported expression %T", e))
+		panic(fmt.Sprintf("unexpected expression %T", e))
 	}
 }
 
@@ -161,8 +227,13 @@ func (r *resolver) leaveLevel() {
 	r.height--
 }
 
-func (r *resolver) beginScope() {
-	r.scopes = append(r.scopes, scope{})
+// beginScope adds a scope in which names are already defined.
+func (r *resolver) beginScope(names ...string) {
+	s := scope{}
+	for slot, name := range names {
+		s[name] = variable{slot: slot, isDefined: true}
+	}
+	r.scopes = append(r.scopes, s)
 }
 
 // endScope removes the innermost scope and returns the number of variables in it.

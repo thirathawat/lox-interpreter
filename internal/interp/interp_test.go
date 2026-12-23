@@ -54,6 +54,13 @@ func TestRun(t *testing.T) {
 			"fun f(n) { if (n > 0) f(n - 1); } for (var i = 0; i < 100; i = i + 1) f(1000); print 1;",
 			"1\n",
 		},
+		{
+			"methods that use super from a closure",
+			`class A { name() { return "A"; } }
+			class B < A { name() { return "B"; } get() { fun f() { return super.name() + this.name(); } return f; } }
+			print B().get()();`,
+			"AB\n",
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -86,7 +93,9 @@ func TestRunError(t *testing.T) {
 		{"mistake in an increment", "for (;;\na) {}", "", RuntimeError{2, "Undefined variable 'a'."}},
 		{"mistake in an argument", "clock(\na);", "", RuntimeError{2, "Undefined variable 'a'."}},
 		{"arguments for clock", "clock(1);", "", RuntimeError{1, "Expected 0 arguments but got 1."}},
+		{"object without fields before the value", "clock.a =\nb;", "", RuntimeError{1, "Only instances have fields."}},
 		{"endless recursion", "fun f() {\nf(); }\nf();", "", RuntimeError{2, "Stack overflow."}},
+		{"endless recursion of a class", "class A { init() {\nA(); } }\nA();", "", RuntimeError{2, "Stack overflow."}},
 		{
 			"endless recursion inside a long expression",
 			"fun f() { return " + nested("!", "f()", "", 9_000) + "; }\nf();", "", RuntimeError{1, "Stack overflow."},
