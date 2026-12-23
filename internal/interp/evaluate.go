@@ -1,0 +1,142 @@
+package interp
+
+import (
+	"fmt"
+
+	"github.com/thirathawat/lox-interpreter/internal/syntax"
+)
+
+// evaluateOptional returns nil if there is no expression.
+func (in *Interpreter) evaluateOptional(expression syntax.Expr, env *scope) (any, error) {
+	if expression == nil {
+		return nil, nil
+	}
+	return in.evaluate(expression, env)
+}
+
+// evaluate returns the value of an expression, which is of one of the types that format lists.
+func (in *Interpreter) evaluate(expression syntax.Expr, env *scope) (any, error) {
+	switch e := expression.(type) {
+	case *syntax.LiteralExpr:
+		return e.Value, nil
+	case *syntax.GroupingExpr:
+		return in.evaluate(e.Inner, env)
+	case *syntax.UnaryExpr:
+		return in.evaluateUnary(e, env)
+	case *syntax.BinaryExpr:
+		return in.evaluateBinary(e, env)
+	case *syntax.LogicalExpr:
+		left, err := in.evaluate(e.Left, env)
+		if err != nil || isTruthy(left) == (e.Operator.Kind == syntax.Or) {
+			return left, err
+		}
+		return in.evaluate(e.Right, env)
+	case *syntax.VariableExpr:
+		return in.readVariable(e, env)
+	case *syntax.AssignExpr:
+		return in.evaluateAssign(e, env)
+	default:
+		panic(fmt.Sprintf("unexpected expression %T", e))
+	}
+}
+
+func (in *Interpreter) evaluateUnary(e *syntax.UnaryExpr, env *scope) (any, error) {
+	operand, err := in.evaluate(e.Operand, env)
+	if err != nil {
+		return nil, err
+	}
+	if e.Operator.Kind == syntax.Bang {
+		return !isTruthy(operand), nil
+	}
+	number, ok := operand.(float64)
+	if !ok {
+		return nil, errorAt(e.Operator, "Operand must be a number.")
+	}
+	return -number, nil
+}
+
+func (in *Interpreter) evaluateBinary(e *syntax.BinaryExpr, env *scope) (any, error) {
+	left, err := in.evaluate(e.Left, env)
+	if err != nil {
+		return nil, err
+	}
+	right, err := in.evaluate(e.Right, env)
+	if err != nil {
+		return nil, err
+	}
+
+	switch e.Operator.Kind {
+	case syntax.EqualEqual:
+		return left == right, nil
+	case syntax.BangEqual:
+		return left != right, nil
+	}
+
+	if e.Operator.Kind == syntax.Plus {
+		a, aIsString := left.(string)
+		b, bIsString := right.(string)
+		if aIsString && bIsString {
+			return a + b, nil
+		}
+	}
+	a, aIsNumber := left.(float64)
+	b, bIsNumber := right.(float64)
+	if !aIsNumber || !bIsNumber {
+		if e.Operator.Kind == syntax.Plus {
+			return nil, errorAt(e.Operator, "Operands must be two numbers or two strings.")
+		}
+		return nil, errorAt(e.Operator, "Operands must be numbers.")
+	}
+
+	switch e.Operator.Kind {
+	case syntax.Plus:
+		return a + b, nil
+	case syntax.Minus:
+		return a - b, nil
+	case syntax.Star:
+		return a * b, nil
+	case syntax.Slash:
+		return a / b, nil
+	case syntax.Greater:
+		return a > b, nil
+	case syntax.GreaterEqual:
+		return a >= b, nil
+	case syntax.Less:
+		return a < b, nil
+	case syntax.LessEqual:
+		return a <= b, nil
+	default:
+		panic(fmt.Sprintf("unexpected operator %s", e.Operator.Lexeme))
+	}
+}
+
+func (in *Interpreter) readVariable(e *syntax.VariableExpr, env *scope) (any, error) {
+	if e.Binding.IsLocal {
+		return *env.at(e.Binding), nil
+	}
+	value, ok := in.globals[e.Name.Lexeme]
+	if !ok {
+		return nil, undefinedVariable(e.Name)
+	}
+	return value, nil
+}
+
+func (in *Interpreter) evaluateAssign(e *syntax.AssignExpr, env *scope) (any, error) {
+	value, err := in.evaluate(e.Value, env)
+	if err != nil {
+		return nil, err
+	}
+	if e.Binding.IsLocal {
+		*env.at(e.Binding) = value
+		return value, nil
+	}
+	if _, ok := in.globals[e.Name.Lexeme]; !ok {
+		return nil, undefinedVariable(e.Name)
+	}
+	in.globals[e.Name.Lexeme] = value
+	return value, nil
+}
+
+func undefinedVariable(name syntax.Token) error {
+	return errorAt(name, fmt.Sprintf("Undefined variable '%s'.", name.Lexeme))
+}

@@ -1,5 +1,15 @@
 package syntax
 
+// Binding says where a variable is stored at run time. The resolver package sets it.
+type Binding struct {
+	// IsLocal is false for a global variable, which has no slot and is found by its name.
+	IsLocal bool
+	// Depth is the number of scopes between the one that uses the variable and the one that declares it.
+	Depth int
+	// Slot is the position of the variable in the scope that declares it.
+	Slot int
+}
+
 // Expr is an expression, which has a value.
 type Expr interface {
 	isExpr()
@@ -38,13 +48,15 @@ type LogicalExpr struct {
 
 // VariableExpr is the value of a variable.
 type VariableExpr struct {
-	Name Token
+	Name    Token
+	Binding Binding
 }
 
 // AssignExpr sets a variable that already exists.
 type AssignExpr struct {
-	Name  Token
-	Value Expr
+	Name    Token
+	Binding Binding
+	Value   Expr
 }
 
 // CallExpr calls a function or a class.
@@ -109,7 +121,8 @@ type PrintStmt struct {
 
 // VarStmt declares a variable.
 type VarStmt struct {
-	Name Token
+	Name    Token
+	Binding Binding
 	// Initializer is nil if there is none.
 	Initializer Expr
 }
@@ -117,6 +130,8 @@ type VarStmt struct {
 // BlockStmt is a list of statements in braces.
 type BlockStmt struct {
 	Statements []Stmt
+	// Slots is the number of variables that the block declares. The resolver package sets it.
+	Slots int
 }
 
 // IfStmt executes one of two statements.
