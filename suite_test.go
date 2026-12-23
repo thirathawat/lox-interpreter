@@ -44,7 +44,7 @@ func TestSuite(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := expectedResult(string(source))
-			got := runCommand(path)
+			got := runCommand(t, "", path)
 			if want.status == sourceErrorStatus {
 				// The comments don't say in which order the errors come.
 				got.message = sortLines(got.message)

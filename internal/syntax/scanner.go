@@ -11,12 +11,24 @@ import (
 // usable even if there is an error. The error joins an *Error for each mistake.
 func Scan(source string) ([]Token, error) {
 	s := scanner{source: source, line: 1}
-	for s.current < len(source) {
-		s.start = s.current
-		s.scanToken()
-	}
-	s.tokens = append(s.tokens, Token{Kind: EOF, Line: s.line})
+	s.scanTokens()
 	return s.tokens, errors.Join(s.errs...)
+}
+
+// IsUnfinished reports whether source opens more parentheses and braces than it closes.
+func IsUnfinished(source string) bool {
+	s := scanner{source: source, line: 1}
+	s.scanTokens()
+	open := 0
+	for _, token := range s.tokens {
+		switch token.Kind {
+		case LeftParen, LeftBrace:
+			open++
+		case RightParen, RightBrace:
+			open--
+		}
+	}
+	return open > 0
 }
 
 type scanner struct {
@@ -26,6 +38,14 @@ type scanner struct {
 	line           int
 	tokens         []Token
 	errs           []error
+}
+
+func (s *scanner) scanTokens() {
+	for s.current < len(s.source) {
+		s.start = s.current
+		s.scanToken()
+	}
+	s.tokens = append(s.tokens, Token{Kind: EOF, Line: s.line})
 }
 
 func (s *scanner) scanToken() {

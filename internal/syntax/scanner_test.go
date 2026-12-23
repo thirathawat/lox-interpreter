@@ -195,3 +195,28 @@ func TestScanErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestIsUnfinished(t *testing.T) {
+	tests := []struct {
+		source string
+		want   bool
+	}{
+		{"", false},
+		{"print 1;", false},
+		{"print 1", false},
+		{"fun f() {", true},
+		{"fun f() {}", false},
+		{"f(1,", true},
+		{"{ (", true},
+		{"{ ()", true},
+		{"} {", false},
+		{"print \"{\"; // {", false},
+		{"print \"a", false},
+		{"{ @", true},
+	}
+	for _, test := range tests {
+		if got := IsUnfinished(test.source); got != test.want {
+			t.Errorf("IsUnfinished(%q) = %t, want %t", test.source, got, test.want)
+		}
+	}
+}
